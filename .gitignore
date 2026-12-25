@@ -1,0 +1,15 @@
+HELP.md
+.gradle/
+build/
+.env
+.env.*
+!.env.example
+.idea/
+.vscode/
+*.iml
+*.iws
+*.ipr
+out/
+bin/
+*.local.*
+*.bak

@@ -1,0 +1,89 @@
+# Rikkei DevOps — Module 05 / Session 09 / Exercise 02
+# Chronological command record; credentials and tokens intentionally omitted.
+
+# Preflight
+cat /etc/os-release
+git --version
+gh --version
+gh auth status
+gh api user --jq .login
+java -version
+docker version
+docker info
+free -h
+df -h / /home/white_ember
+docker ps -a --format 'table {{.Names}}\t{{.Image}}\t{{.Status}}'
+
+# Source discovery and provenance
+git -C /home/white_ember/Downloads/Backup_OS/DevOps-Lab/md05_ss05_bai_04/user-service rev-parse HEAD
+git -C /home/white_ember/Downloads/Backup_OS/DevOps-Lab/md05_ss05_bai_04/user-service status --short --branch
+sed -n '1,240p' /home/white_ember/Downloads/Backup_OS/DevOps-Lab/md05_ss05_bai_04/user-service/build.gradle
+cat /home/white_ember/Downloads/Backup_OS/DevOps-Lab/md05_ss05_bai_04/user-service/settings.gradle
+cat /home/white_ember/Downloads/Backup_OS/DevOps-Lab/md05_ss05_bai_04/user-service/gradle/wrapper/gradle-wrapper.properties
+# Secret scan: checked source/docs/scripts for hardcoded credentials, tokens, and private-key material; no findings.
+git -C /home/white_ember/DevOps-Lab/md05_ss09_bai_01 rev-parse HEAD
+git -C /home/white_ember/DevOps-Lab/md05_ss09_bai_01 status --short --branch
+
+# Source preparation and hardening audit
+rsync -a --exclude='.git/' --exclude='.gradle/' --exclude='build/' --exclude='.github/' --exclude='.gitlab-ci.yml' --exclude='docs/' --exclude='homework/' --exclude='README.md' --exclude='Dockerfile' /home/white_ember/DevOps-Lab/md05_ss09_bai_01/ /home/white_ember/DevOps-Lab/md05_ss09_bai_02/
+mkdir -p /home/white_ember/DevOps-Lab/md05_ss09_bai_02/docs/legacy /home/white_ember/DevOps-Lab/md05_ss09_bai_02/homework/session_09/exercise_02 /home/white_ember/DevOps-Lab/md05_ss09_bai_02/scripts
+chmod +x /home/white_ember/DevOps-Lab/md05_ss09_bai_02/gradlew
+# Secret scan: checked source/docs/scripts for hardcoded credentials, tokens, and private-key material; no findings.
+
+# Java and Gradle build
+export JAVA_HOME=/tmp/opencode/jdk17/jdk-17.0.21.1+2
+export PATH="$JAVA_HOME/bin:$PATH"
+java -version
+./gradlew --version
+./gradlew --no-daemon clean build
+./gradlew --no-daemon clean bootJar
+find build/libs -maxdepth 1 -type f -name '*.jar' -print -exec ls -lh {} \;
+sha256sum build/libs/*.jar
+unzip -p build/libs/user-service.jar META-INF/MANIFEST.MF
+jar tf build/libs/user-service.jar
+
+# Docker host selection and base image verification
+ssh -o BatchMode=yes rikkei-ci-runner 'sudo docker version; sudo docker info'
+ssh -o BatchMode=yes rikkei-ci-runner 'sudo docker pull eclipse-temurin:17-jre-alpine'
+ssh -o BatchMode=yes rikkei-ci-runner 'sudo docker image inspect eclipse-temurin:17-jre-alpine --format ...'
+ssh -o BatchMode=yes rikkei-ci-runner 'sudo docker run --rm eclipse-temurin:17-jre-alpine java -version'
+ssh -o BatchMode=yes rikkei-ci-runner 'sudo docker run --rm --entrypoint sh eclipse-temurin:17-jre-alpine -c command -v javac'
+
+# Docker build context and image build
+ssh -o BatchMode=yes rikkei-ci-runner 'rm -rf /home/runneradmin/md05_ss09_bai_02 && mkdir -p /home/runneradmin/md05_ss09_bai_02'
+rsync -az --delete -e 'ssh -o BatchMode=yes' --include='Dockerfile' --include='.dockerignore' --include='build/' --include='build/libs/' --include='build/libs/user-service.jar' --exclude='*' /home/white_ember/DevOps-Lab/md05_ss09_bai_02/ rikkei-ci-runner:/home/runneradmin/md05_ss09_bai_02/
+ssh -o BatchMode=yes rikkei-ci-runner 'cd /home/runneradmin/md05_ss09_bai_02 && sudo docker build --progress=plain -t rikkei-ss09-bai02-user-service:1.0.0 .'
+
+# Image inspection, Java runtime, JAR presence, and port metadata
+ssh -o BatchMode=yes rikkei-ci-runner 'sudo docker image inspect rikkei-ss09-bai02-user-service:1.0.0'
+ssh -o BatchMode=yes rikkei-ci-runner 'sudo docker image ls rikkei-ss09-bai02-user-service:1.0.0'
+ssh -o BatchMode=yes rikkei-ci-runner 'sudo docker run --rm --entrypoint java rikkei-ss09-bai02-user-service:1.0.0 -version'
+ssh -o BatchMode=yes rikkei-ci-runner "sudo docker run --rm --entrypoint sh rikkei-ss09-bai02-user-service:1.0.0 -c 'test -s /app/app.jar && ls -lh /app/app.jar && test ! -e /app/gradlew && test ! -e /app/src'"
+ssh -o BatchMode=yes rikkei-ci-runner 'sudo docker create --name rikkei-ss09-bai02-portcheck rikkei-ss09-bai02-user-service:1.0.0'
+ssh -o BatchMode=yes rikkei-ci-runner 'sudo docker inspect rikkei-ss09-bai02-portcheck --format ...; sudo docker rm rikkei-ss09-bai02-portcheck'
+
+# JAR integrity and cleanup
+ssh -o BatchMode=yes rikkei-ci-runner 'sudo docker create --name rikkei-ss09-bai02-hashcheck --entrypoint sh rikkei-ss09-bai02-user-service:1.0.0 -c true'
+ssh -o BatchMode=yes rikkei-ci-runner 'sudo docker cp rikkei-ss09-bai02-hashcheck:/app/app.jar /tmp/rikkei-ss09-bai02-image.jar; sudo docker rm rikkei-ss09-bai02-hashcheck'
+ssh -o BatchMode=yes rikkei-ci-runner 'sha256sum /home/runneradmin/md05_ss09_bai_02/build/libs/user-service.jar /tmp/rikkei-ss09-bai02-image.jar; sudo rm -f /tmp/rikkei-ss09-bai02-image.jar'
+ssh -o BatchMode=yes rikkei-ci-runner 'sudo docker ps -a --filter name=rikkei-ss09-bai02-'
+
+# GitHub submission commands are documented after local audit and evidence generation.
+
+# Final image verification and evidence hashes
+ssh -o BatchMode=yes rikkei-ci-runner 'bash /tmp/final-verify-bai02.sh'
+sha256sum homework/session_09/exercise_02/*.png
+file homework/session_09/exercise_02/*.png
+
+# GitHub submission
+git init
+git config user.name 'ng.trgg.phcc'
+git config user.email 'phuockt04062005@gmail.com'
+git add README.md .gitignore .dockerignore .env.example Dockerfile build.gradle settings.gradle gradlew gradlew.bat gradle/wrapper src scripts docs homework
+git diff --cached --check
+# Staged secret scan: checked tracked text for hardcoded credentials, tokens, and private-key material; no findings.
+git commit -m '25-12-26 | md05_ss09_bài_02'
+git branch -M main
+gh repo create ng-trng-phcc/md05_ss09_bai_02 --public --source=. --remote=origin
+git push -u origin main
+gh release create ss09-bai-02 --title 'Session 09 - Exercise 02 - Spring Boot Containerization' --notes-file /tmp/opencode/release-notes.md
